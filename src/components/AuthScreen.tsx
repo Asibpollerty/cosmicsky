@@ -18,18 +18,20 @@ export function AuthScreen({ onLogin }: AuthScreenProps) {
     e.preventDefault();
     setError('');
 
+    const normalizedUsername = username.trim().toLowerCase();
+
     // Базовые проверки полей
-    if (!username.trim() || !password.trim()) {
+    if (!normalizedUsername || !password.trim()) {
       setError('Please fill in all fields');
       return;
     }
 
-    if (username.length < 3 || username.length > 20) {
+    if (normalizedUsername.length < 3 || normalizedUsername.length > 20) {
       setError('Username must be 3-20 characters');
       return;
     }
 
-    if (!/^[a-zA-Z0-9_]+$/.test(username)) {
+    if (!/^[a-zA-Z0-9_]+$/.test(normalizedUsername)) {
       setError('Username can only contain letters, numbers and underscores');
       return;
     }
@@ -43,12 +45,17 @@ export function AuthScreen({ onLogin }: AuthScreenProps) {
 
     if (isRegister) {
       try {
-        // 1. ПРОВЕРКА В SUPABASE: занят ли ник
+        // 1) Проверка в Supabase: занят ли ник
         const { data: existingUser, error: checkError } = await supabase
           .from('profiles')
           .select('username')
-          .eq('username', username.toLowerCase())
+          .eq('username', normalizedUsername)
           .maybeSingle();
+
+        if (checkError) {
+          setError('Database error: ' + checkError.message);
+          return;
+        }
 
         if (existingUser) {
           setError('Username already taken');
@@ -57,34 +64,31 @@ export function AuthScreen({ onLogin }: AuthScreenProps) {
 
         const user: User = {
           id: generateId(),
-          username: username.toLowerCase(),
-          displayName: displayName.trim() || username,
+          username: normalizedUsername,
+          displayName: displayName.trim() || normalizedUsername,
           passwordHash,
-          createdAt: Date.now()
+          createdAt: Date.now(),
         };
 
-        // 2. ЗАПИСЬ В SUPABASE: отправляем данные в таблицу profiles
+        // 2) Запись в Supabase
         const { error: dbError } = await supabase
           .from('profiles')
-          .insert([{ 
-            id: user.id, 
-            username: user.username 
-          }]);
+          .insert([{ id: user.id, username: user.username }]);
 
         if (dbError) {
           setError('Database error: ' + dbError.message);
           return;
         }
 
-        // Сохраняем локально и входим
+        // Локально сохраняем и входим
         saveUser(user);
         onLogin(user);
-      } catch (err) {
+      } catch {
         setError('Connection error. Please try again.');
       }
     } else {
       // ЛОГИКА ВХОДА
-      const user = findUserByUsername(username);
+      const user = findUserByUsername(normalizedUsername);
       if (!user || user.passwordHash !== passwordHash) {
         setError('Invalid username or password');
         return;
@@ -172,8 +176,10 @@ export function AuthScreen({ onLogin }: AuthScreenProps) {
         <div className="mt-6 text-center">
           <button
             onClick={() => {
-              setIsRegister(!isRegister);
+              setIsRegister((v) => !v);
               setError('');
+              setPassword('');
+              setDisplayName('');
             }}
             className="text-gray-400 hover:text-white transition-colors text-sm"
           >
